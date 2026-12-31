@@ -1,0 +1,922 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0F766E" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Expense Notes" />
+  <meta name="description" content="Offline-ready Expense Notes PWA with Google Drive sync, receipts, budgets, recurring expenses, charts, and multi-currency export." />
+  <title>Expense Notes</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+  <link rel="apple-touch-icon" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="stylesheet" href="./css/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Desktop Sidebar -->
+    <aside class="sidebar" aria-label="Primary Navigation">
+      <div class="brand">
+        <img src="./icons/icon.svg" alt="" class="brand-icon" width="34" height="34" />
+        <div class="brand-text">
+          <span class="brand-title">Expense Notes</span>
+          <span class="brand-sub" id="sidebar-base-currency">Base: USD</span>
+        </div>
+      </div>
+
+      <nav class="nav-list">
+        <button class="nav-item active" data-view="expenses" type="button">
+          <span class="nav-icon" aria-hidden="true">📝</span>
+          <span>Expenses</span>
+        </button>
+        <button class="nav-item" data-view="analytics" type="button">
+          <span class="nav-icon" aria-hidden="true">📊</span>
+          <span>Analytics</span>
+        </button>
+        <button class="nav-item" data-view="budgets" type="button">
+          <span class="nav-icon" aria-hidden="true">🎯</span>
+          <span>Budgets</span>
+          <span class="nav-badge hidden" id="badge-budgets">!</span>
+        </button>
+        <button class="nav-item" data-view="recurring" type="button">
+          <span class="nav-icon" aria-hidden="true">🔁</span>
+          <span>Recurring</span>
+          <span class="nav-badge hidden" id="badge-recurring">0</span>
+        </button>
+        <button class="nav-item" data-view="sync" type="button">
+          <span class="nav-icon" aria-hidden="true">☁️</span>
+          <span>Drive &amp; Settings</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <button id="btn-install-pwa" class="btn btn-soft btn-full hidden" type="button">
+          <span>⬇️</span> Install App
+        </button>
+
+        <button id="sync-pill-desktop" class="sync-pill" type="button" title="Google Drive Sync Status — click to sync">
+          <span class="sync-dot" id="sync-dot-desktop"></span>
+          <span class="sync-label" id="sync-label-desktop">Saved locally</span>
+        </button>
+
+        <div class="sidebar-tools">
+          <button id="btn-theme-toggle" class="btn-icon" type="button" title="Toggle Dark / Light Theme" aria-label="Toggle Theme">
+            <span id="theme-icon">🌙</span>
+          </button>
+          <button id="btn-quick-export-xlsx" class="btn-icon" type="button" title="Export Excel (.xlsx)" aria-label="Export Excel">
+            📗
+          </button>
+          <button id="btn-quick-export-csv" class="btn-icon" type="button" title="Export CSV" aria-label="Export CSV">
+            📄
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <div class="main-wrap">
+      <!-- Mobile Header -->
+      <header class="mobile-header">
+        <div class="mobile-brand">
+          <img src="./icons/icon.svg" alt="" width="28" height="28" />
+          <span>Expense Notes</span>
+        </div>
+        <div class="mobile-actions">
+          <button id="sync-pill-mobile" class="sync-pill sync-pill-compact" type="button" title="Sync Status">
+            <span class="sync-dot" id="sync-dot-mobile"></span>
+            <span class="sync-label" id="sync-label-mobile">Local</span>
+          </button>
+          <button id="btn-install-pwa-mobile" class="btn-icon hidden" type="button" title="Install App" aria-label="Install App">⬇️</button>
+          <button id="btn-theme-toggle-mobile" class="btn-icon" type="button" title="Toggle Theme" aria-label="Toggle Theme">🌙</button>
+        </div>
+      </header>
+
+      <!-- Global Banners (Offline / Budget Alert / Due Recurring) -->
+      <div id="global-banners" class="banners-wrap"></div>
+
+      <main class="main-content">
+        <!-- ======================== VIEW 1: EXPENSES ======================== -->
+        <section id="view-expenses" class="view active" aria-labelledby="heading-expenses">
+          <div class="view-header">
+            <div>
+              <h1 id="heading-expenses">Expense Notes</h1>
+              <p class="view-subtitle">Fast daily notes with receipts, tags &amp; Google Drive sync</p>
+            </div>
+            <div class="month-switcher" role="group" aria-label="Select Month">
+              <button class="btn-icon" id="expenses-month-prev" type="button" aria-label="Previous Month">‹</button>
+              <button class="month-label" id="expenses-month-label" type="button" title="Jump to current month">Dec 2026</button>
+              <button class="btn-icon" id="expenses-month-next" type="button" aria-label="Next Month">›</button>
+            </div>
+          </div>
+
+          <!-- Compact KPI Strip -->
+          <div class="kpi-strip" id="expenses-kpi-strip">
+            <div class="kpi-card">
+              <span class="kpi-label">Month Total</span>
+              <span class="kpi-value tabular" id="kpi-month-total">$0.00</span>
+              <span class="kpi-sub" id="kpi-month-delta">No previous month data</span>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">Monthly Budget</span>
+              <span class="kpi-value tabular" id="kpi-budget-remaining">Not set</span>
+              <div class="mini-progress"><div class="mini-progress-bar" id="kpi-budget-bar" style="width:0%"></div></div>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">Entries</span>
+              <span class="kpi-value tabular" id="kpi-entry-count">0</span>
+              <span class="kpi-sub" id="kpi-daily-avg">Avg $0.00 / day</span>
+            </div>
+          </div>
+
+          <!-- Quick-Add Composer Card -->
+          <div class="card composer-card" id="composer-card">
+            <form id="quick-add-form" autocomplete="off">
+              <!-- Smart Natural Input Line -->
+              <div class="smart-input-row">
+                <div class="smart-input-wrap">
+                  <span class="smart-spark" aria-hidden="true">⚡</span>
+                  <input
+                    type="text"
+                    id="qa-smart-input"
+                    class="smart-input"
+                    placeholder="Quick note: e.g. Coffee 4.50 #work  or  JPY 1200 Ramen  (press Enter)"
+                    aria-label="Quick expense note"
+                  />
+                </div>
+                <button type="submit" class="btn btn-primary" id="qa-submit-btn">Add Note</button>
+                <button type="button" class="btn btn-ghost" id="qa-toggle-details" aria-expanded="false">
+                  Details ▾
+                </button>
+              </div>
+
+              <!-- Live Parsed Preview Chips -->
+              <div id="qa-parsed-preview" class="parsed-preview hidden" aria-live="polite"></div>
+
+              <!-- Structured Fields (always usable, expanded cleanly) -->
+              <div class="composer-fields" id="qa-structured-fields">
+                <div class="form-grid-4">
+                  <div class="field">
+                    <label for="qa-amount">Amount</label>
+                    <input type="number" id="qa-amount" step="any" min="0" inputmode="decimal" placeholder="0.00" />
+                  </div>
+                  <div class="field">
+                    <label for="qa-currency">Currency</label>
+                    <select id="qa-currency"></select>
+                  </div>
+                  <div class="field">
+                    <label for="qa-category">Category</label>
+                    <select id="qa-category"></select>
+                  </div>
+                  <div class="field">
+                    <label for="qa-date">Date</label>
+                    <input type="date" id="qa-date" />
+                  </div>
+                </div>
+
+                <div class="form-grid-3">
+                  <div class="field field-span-2">
+                    <label for="qa-note">Note / Merchant</label>
+                    <input type="text" id="qa-note" placeholder="What was this expense for?" />
+                  </div>
+                  <div class="field">
+                    <label for="qa-payment">Payment Method</label>
+                    <select id="qa-payment">
+                      <option value="Card">Card</option>
+                      <option value="Cash">Cash</option>
+                      <option value="Digital Wallet">Digital Wallet</option>
+                      <option value="Bank Transfer">Bank Transfer</option>
+                      <option value="Other">Other</option>
+                    </select>
+                  </div>
+                </div>
+
+                <!-- Foreign Currency Rate Row (auto-shown when currency != base) -->
+                <div id="qa-fx-row" class="fx-row hidden">
+                  <span class="fx-badge">💱 Multi-currency</span>
+                  <label for="qa-fx-rate">Rate (1 <span id="qa-fx-from">EUR</span> =</label>
+                  <input type="number" id="qa-fx-rate" step="any" min="0.000001" class="input-compact" />
+                  <span id="qa-fx-to">USD</span>)
+                  <span class="fx-converted" id="qa-fx-converted">≈ $0.00</span>
+                </div>
+
+                <!-- Extra Details Collapsible Area -->
+                <div id="qa-extra-area" class="extra-area hidden">
+                  <div class="form-grid-2">
+                    <div class="field">
+                      <label for="qa-tags">Tags (comma or # separated)</label>
+                      <input type="text" id="qa-tags" placeholder="#work, #reimbursable, trip" />
+                    </div>
+                    <div class="field">
+                      <label for="qa-details">Extended Notes</label>
+                      <textarea id="qa-details" rows="2" placeholder="Optional details, split info, confirmation number..."></textarea>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Receipt Attachment Bar -->
+                <div class="receipt-attach-bar" id="qa-dropzone">
+                  <div class="receipt-attach-actions">
+                    <label class="btn btn-soft btn-sm" for="qa-receipt-input">
+                      📎 Attach Receipt
+                    </label>
+                    <input type="file" id="qa-receipt-input" accept="image/*" multiple class="sr-only" />
+                    <label class="btn btn-soft btn-sm mobile-only-inline" for="qa-receipt-camera">
+                      📷 Camera
+                    </label>
+                    <input type="file" id="qa-receipt-camera" accept="image/*" capture="environment" class="sr-only" />
+                    <span class="hint-text">Drop, pick, or paste (Ctrl+V) receipt images</span>
+                  </div>
+                  <div id="qa-receipt-previews" class="receipt-thumbs"></div>
+                </div>
+              </div>
+            </form>
+          </div>
+
+          <!-- Search & Filter Toolbar -->
+          <div class="filter-bar card">
+            <div class="filter-row-main">
+              <div class="search-box">
+                <span class="search-icon" aria-hidden="true">🔍</span>
+                <input type="search" id="filter-search" placeholder="Search notes, tags, details... ( / )" aria-label="Search expenses" />
+              </div>
+              <select id="filter-range" aria-label="Date Range">
+                <option value="month">Selected Month</option>
+                <option value="all">All Time</option>
+                <option value="last30">Last 30 Days</option>
+                <option value="year">This Year</option>
+                <option value="custom">Custom Range</option>
+              </select>
+              <select id="filter-category" aria-label="Filter by Category">
+                <option value="all">All Categories</option>
+              </select>
+              <select id="filter-currency" aria-label="Filter by Currency">
+                <option value="all">All Currencies</option>
+              </select>
+              <select id="filter-sort" aria-label="Sort Expenses">
+                <option value="date-desc">Newest First</option>
+                <option value="date-asc">Oldest First</option>
+                <option value="amount-desc">Highest Amount</option>
+                <option value="amount-asc">Lowest Amount</option>
+              </select>
+            </div>
+
+            <div id="filter-custom-dates" class="filter-custom-dates hidden">
+              <label>From <input type="date" id="filter-from" /></label>
+              <label>To <input type="date" id="filter-to" /></label>
+            </div>
+
+            <div class="filter-row-sub">
+              <div class="filter-chips">
+                <button type="button" class="chip" id="filter-receipt-only">📎 Has Receipt</button>
+                <button type="button" class="chip hidden" id="filter-clear-btn">✕ Reset Filters</button>
+              </div>
+              <div class="filter-summary">
+                <span id="filter-summary-text" class="tabular">0 expenses • $0.00</span>
+                <div class="export-inline">
+                  <button type="button" class="btn btn-soft btn-xs" id="btn-export-filtered-csv" title="Export visible expenses as CSV">CSV</button>
+                  <button type="button" class="btn btn-soft btn-xs" id="btn-export-filtered-xlsx" title="Export workbook as Excel (.xlsx)">Excel</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Expense Notes Feed -->
+          <div id="expense-list" class="expense-list" aria-live="polite"></div>
+        </section>
+
+        <!-- ======================== VIEW 2: ANALYTICS ======================== -->
+        <section id="view-analytics" class="view" aria-labelledby="heading-analytics">
+          <div class="view-header">
+            <div>
+              <h1 id="heading-analytics">Monthly Summary &amp; Charts</h1>
+              <p class="view-subtitle" id="analytics-currency-note">All amounts converted to USD</p>
+            </div>
+            <div class="month-switcher" role="group" aria-label="Select Analytics Month">
+              <button class="btn-icon" id="analytics-month-prev" type="button" aria-label="Previous Month">‹</button>
+              <button class="month-label" id="analytics-month-label" type="button">Dec 2026</button>
+              <button class="btn-icon" id="analytics-month-next" type="button" aria-label="Next Month">›</button>
+            </div>
+          </div>
+
+          <div class="kpi-grid-4" id="analytics-kpis">
+            <div class="kpi-card">
+              <span class="kpi-label">Total Spent</span>
+              <span class="kpi-value tabular" id="an-total">$0.00</span>
+              <span class="kpi-sub" id="an-vs-last">—</span>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">Daily Average</span>
+              <span class="kpi-value tabular" id="an-daily-avg">$0.00</span>
+              <span class="kpi-sub" id="an-projected">Projected: $0.00</span>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">Top Category</span>
+              <span class="kpi-value" id="an-top-cat">—</span>
+              <span class="kpi-sub tabular" id="an-top-cat-amt">—</span>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">Largest Single Note</span>
+              <span class="kpi-value tabular" id="an-max-amt">$0.00</span>
+              <span class="kpi-sub" id="an-max-note">—</span>
+            </div>
+          </div>
+
+          <div class="charts-grid">
+            <div class="card chart-card">
+              <div class="card-header">
+                <h2>Spending by Category</h2>
+                <span class="hint-text">Click a category to filter</span>
+              </div>
+              <div id="chart-category-donut" class="chart-donut-wrap"></div>
+            </div>
+
+            <div class="card chart-card">
+              <div class="card-header">
+                <h2>6-Month Spending Trend</h2>
+                <span class="hint-text" id="trend-avg-label"></span>
+              </div>
+              <div id="chart-monthly-trend" class="chart-box"></div>
+            </div>
+          </div>
+
+          <div class="card chart-card">
+            <div class="card-header">
+              <h2>Daily Spending This Month</h2>
+              <span class="hint-text" id="daily-chart-sub"></span>
+            </div>
+            <div id="chart-daily-bars" class="chart-box chart-box-wide"></div>
+          </div>
+
+          <div class="charts-grid">
+            <div class="card">
+              <div class="card-header">
+                <h2>Payment Methods &amp; Currencies</h2>
+              </div>
+              <div id="analytics-breakdowns" class="breakdown-wrap"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h2>Monthly Receipts Gallery</h2>
+                <span class="hint-text" id="analytics-receipts-count">0 receipts</span>
+              </div>
+              <div id="analytics-receipts-gallery" class="receipts-gallery"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ======================== VIEW 3: BUDGETS ======================== -->
+        <section id="view-budgets" class="view" aria-labelledby="heading-budgets">
+          <div class="view-header">
+            <div>
+              <h1 id="heading-budgets">Monthly Budgets</h1>
+              <p class="view-subtitle">Track overall and per-category monthly spending limits</p>
+            </div>
+            <div class="header-actions">
+              <div class="month-switcher">
+                <button class="btn-icon" id="budgets-month-prev" type="button" aria-label="Previous Month">‹</button>
+                <button class="month-label" id="budgets-month-label" type="button">Dec 2026</button>
+                <button class="btn-icon" id="budgets-month-next" type="button" aria-label="Next Month">›</button>
+              </div>
+              <button class="btn btn-primary" id="btn-add-budget" type="button">+ Set Budget</button>
+            </div>
+          </div>
+
+          <!-- Overall Budget Hero Card -->
+          <div class="card budget-hero" id="overall-budget-card"></div>
+
+          <!-- Category Budgets Grid -->
+          <div class="section-title-row">
+            <h2>Category Budgets</h2>
+            <span class="hint-text">Alerts appear automatically at 80% and 100%</span>
+          </div>
+          <div id="category-budgets-grid" class="budgets-grid"></div>
+        </section>
+
+        <!-- ======================== VIEW 4: RECURRING ======================== -->
+        <section id="view-recurring" class="view" aria-labelledby="heading-recurring">
+          <div class="view-header">
+            <div>
+              <h1 id="heading-recurring">Recurring Expenses</h1>
+              <p class="view-subtitle">Subscriptions, rent, utilities &amp; regular bills</p>
+            </div>
+            <button class="btn btn-primary" id="btn-add-recurring" type="button">+ Add Recurring</button>
+          </div>
+
+          <div class="kpi-strip">
+            <div class="kpi-card">
+              <span class="kpi-label">Active Rules</span>
+              <span class="kpi-value tabular" id="rec-kpi-count">0</span>
+              <span class="kpi-sub" id="rec-kpi-due">0 due soon</span>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">Est. Monthly Total</span>
+              <span class="kpi-value tabular" id="rec-kpi-monthly">$0.00</span>
+              <span class="kpi-sub">Normalized across all frequencies</span>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">Est. Yearly Total</span>
+              <span class="kpi-value tabular" id="rec-kpi-yearly">$0.00</span>
+              <span class="kpi-sub">Projected 12-month cost</span>
+            </div>
+          </div>
+
+          <div id="recurring-due-box" class="hidden"></div>
+          <div id="recurring-list" class="recurring-list"></div>
+        </section>
+
+        <!-- ======================== VIEW 5: GOOGLE DRIVE & SETTINGS ======================== -->
+        <section id="view-sync" class="view" aria-labelledby="heading-sync">
+          <div class="view-header">
+            <div>
+              <h1 id="heading-sync">Google Drive Sync &amp; Settings</h1>
+              <p class="view-subtitle">Save directly to Google Drive, manage currencies, exports &amp; categories</p>
+            </div>
+            <button class="btn btn-primary" id="btn-sync-now-main" type="button">🔄 Sync Now</button>
+          </div>
+
+          <!-- Active Sync Status Summary -->
+          <div class="card sync-status-card" id="sync-status-card">
+            <div class="sync-status-info">
+              <div class="sync-status-title-row">
+                <span class="sync-dot-lg" id="sync-dot-main"></span>
+                <h2 id="sync-mode-title">Local Browser Storage (Offline-First)</h2>
+              </div>
+              <p id="sync-mode-desc" class="muted">Your expenses and receipts are safely stored offline in this browser. Connect a Google Drive option below to keep them saved in Google Drive.</p>
+              <div class="sync-meta" id="sync-last-time">Never synced to Google Drive</div>
+            </div>
+            <div class="sync-status-actions">
+              <label class="toggle-row">
+                <input type="checkbox" id="setting-auto-sync" checked />
+                <span>Auto-save changes</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="settings-grid">
+            <!-- Option 1: Google Drive Cloud API (Phone + Desktop — Recommended!) -->
+            <div class="card">
+              <div class="card-header">
+                <h2>☁️ Google Drive Sync (Phone + Desktop)</h2>
+                <span class="badge badge-teal">Recommended</span>
+              </div>
+              <p class="muted">
+                Sign in with Google and pick any folder in your Google Drive to save &amp; two-way sync your expenses and receipt photos.
+              </p>
+
+              <div class="field mt-sm">
+                <label for="gdrive-client-id">Google OAuth Client ID</label>
+                <input type="text" id="gdrive-client-id" placeholder="1234567890-xxxx.apps.googleusercontent.com" />
+              </div>
+
+              <div class="field mt-sm">
+                <label>Google Drive Save Folder</label>
+                <div class="gdrive-folder-box">
+                  <div class="gdrive-folder-info">
+                    <span class="gdrive-folder-icon" aria-hidden="true">📁</span>
+                    <div class="gdrive-folder-text">
+                      <strong id="gdrive-folder-path">My Drive / ExpenseNotes (default)</strong>
+                      <span class="muted-sm" id="gdrive-auth-status">Not signed in</span>
+                    </div>
+                  </div>
+                  <button type="button" class="btn btn-soft btn-sm" id="btn-gdrive-pick-folder">Pick Folder</button>
+                </div>
+              </div>
+
+              <div class="btn-group mt-sm">
+                <button type="button" class="btn btn-primary" id="btn-gdrive-signin">Sign in with Google</button>
+                <button type="button" class="btn btn-soft hidden" id="btn-gdrive-sync">Sync Now</button>
+                <button type="button" class="btn btn-ghost hidden" id="btn-gdrive-signout">Sign Out</button>
+              </div>
+
+              <details class="setup-guide mt-md">
+                <summary>📖 2-Minute Setup Guide for Google Drive Sync</summary>
+                <ol class="guide-steps">
+                  <li>Go to <a href="https://console.cloud.google.com/apis/library/drive.googleapis.com" target="_blank" rel="noopener">Google Cloud Console</a>, create a project (e.g. <em>Expense Notes</em>), and enable the <strong>Google Drive API</strong>.</li>
+                  <li>Open <strong>OAuth consent screen</strong> → Choose <strong>External</strong> → Add your Gmail address under <strong>Test users</strong>.</li>
+                  <li>Open <strong>Credentials</strong> → <strong>Create Credentials</strong> → <strong>OAuth client ID</strong> → <strong>Web application</strong>.</li>
+                  <li>Under <strong>Authorized JavaScript origins</strong>, add this exact origin:
+                    <div class="origin-copy-row">
+                      <code id="current-origin-code">http://localhost:8765</code>
+                      <button type="button" class="btn btn-soft btn-xs" id="btn-copy-origin">Copy</button>
+                    </div>
+                  </li>
+                  <li>Paste the Client ID above, tap <strong>Sign in with Google</strong>, then tap <strong>Pick Folder</strong> to browse your Google Drive and choose any folder (or create a new one).</li>
+                </ol>
+              </details>
+            </div>
+
+            <!-- Option 2: Local Google Drive Folder (Desktop Companion — Zero OAuth!) -->
+            <div class="card">
+              <div class="card-header">
+                <h2>📁 Local Google Drive Folder (Desktop)</h2>
+                <span class="badge badge-amber">Desktop Only</span>
+              </div>
+              <p class="muted">
+                Optional for macOS &amp; Windows with Google Drive for Desktop. Saves directly into your local synced folder without OAuth setup.
+              </p>
+
+              <!-- Local Server Auto-Detect Box -->
+              <div id="local-server-box" class="info-box">
+                <strong id="local-server-status">Checking local companion launcher...</strong>
+                <p id="local-server-detail" class="muted-sm">
+                  Run <code>Start Expense Notes.command</code> (macOS) or <code>Start Expense Notes.bat</code> (Windows) inside this folder to auto-save directly to <code>data/expense-notes.json</code> &amp; <code>data/receipts/</code> in Google Drive.
+                </p>
+              </div>
+
+              <!-- Browser File System Access API -->
+              <div class="divider-sm"></div>
+              <div class="fsa-section">
+                <div class="row-between">
+                  <div>
+                    <strong>Direct Folder Link (Chrome / Edge)</strong>
+                    <p class="muted-sm" id="fsa-status-text">Link any folder in your Google Drive directly from the browser.</p>
+                  </div>
+                </div>
+                <div class="btn-group mt-sm">
+                  <button type="button" class="btn btn-soft" id="btn-fsa-link-folder">Link Local Folder</button>
+                  <button type="button" class="btn btn-soft hidden" id="btn-fsa-reconnect">Reconnect Folder</button>
+                  <button type="button" class="btn btn-ghost hidden" id="btn-fsa-unlink">Unlink</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Multi-Currency Settings -->
+            <div class="card">
+              <div class="card-header">
+                <h2>💱 Multi-Currency &amp; Exchange Rates</h2>
+                <button type="button" class="btn btn-soft btn-sm" id="btn-refresh-rates">Refresh Live Rates</button>
+              </div>
+              <div class="form-grid-2">
+                <div class="field">
+                  <label for="settings-base-currency">Base Reporting Currency</label>
+                  <select id="settings-base-currency"></select>
+                </div>
+                <div class="field">
+                  <label>Rates Last Updated</label>
+                  <div class="status-pill-inline" id="rates-updated-label">Built-in defaults</div>
+                </div>
+              </div>
+              <p class="muted-sm mt-sm">Customize exchange rates (units per 1 <span id="rates-base-code">USD</span>). Changes apply to new entries and live conversions.</p>
+              <div id="rates-editor-list" class="rates-grid mt-sm"></div>
+            </div>
+
+            <!-- Export, Import & Categories -->
+            <div class="card">
+              <div class="card-header">
+                <h2>📤 Export, Import &amp; Backup</h2>
+              </div>
+              <div class="export-actions-grid">
+                <button type="button" class="btn btn-soft" id="btn-export-xlsx">📗 Export Excel (.xlsx)</button>
+                <button type="button" class="btn btn-soft" id="btn-export-csv">📄 Export CSV (.csv)</button>
+                <label class="btn btn-soft" for="input-import-csv">📥 Import CSV</label>
+                <input type="file" id="input-import-csv" accept=".csv,text/csv" class="sr-only" />
+                <button type="button" class="btn btn-soft" id="btn-export-json">💾 Backup JSON</button>
+                <label class="btn btn-soft" for="input-import-json">♻️ Restore / Merge JSON</label>
+                <input type="file" id="input-import-json" accept=".json,application/json" class="sr-only" />
+              </div>
+              <label class="toggle-row mt-sm">
+                <input type="checkbox" id="export-include-receipts" checked />
+                <span>Include compressed receipt images in JSON backup</span>
+              </label>
+
+              <div class="divider-sm"></div>
+              <div class="row-between">
+                <strong>Categories</strong>
+                <button type="button" class="btn btn-soft btn-xs" id="btn-add-category">+ Add Category</button>
+              </div>
+              <div id="categories-manage-list" class="categories-chips mt-sm"></div>
+
+              <div class="divider-sm"></div>
+              <div class="btn-group">
+                <button type="button" class="btn btn-soft btn-sm" id="btn-load-sample">✨ Load Sample Month</button>
+                <button type="button" class="btn btn-danger-soft btn-sm" id="btn-clear-all">🗑️ Clear All Data</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- Mobile Bottom Navigation -->
+    <nav class="mobile-bottom-nav" aria-label="Mobile Navigation">
+      <button class="bnav-item active" data-view="expenses" type="button">
+        <span>📝</span><span>Notes</span>
+      </button>
+      <button class="bnav-item" data-view="analytics" type="button">
+        <span>📊</span><span>Charts</span>
+      </button>
+      <button class="bnav-item" data-view="budgets" type="button">
+        <span>🎯</span><span>Budgets</span>
+      </button>
+      <button class="bnav-item" data-view="recurring" type="button">
+        <span>🔁</span><span>Recurring</span>
+      </button>
+      <button class="bnav-item" data-view="sync" type="button">
+        <span>☁️</span><span>Drive</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- ======================== MODALS ======================== -->
+
+  <!-- Edit Expense Modal -->
+  <div id="modal-expense" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-expense-title">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h2 id="modal-expense-title">Edit Expense Note</h2>
+        <button type="button" class="btn-icon modal-close" data-close="modal-expense" aria-label="Close">✕</button>
+      </div>
+      <form id="edit-expense-form" class="modal-body">
+        <input type="hidden" id="edit-id" />
+        <div class="form-grid-2">
+          <div class="field">
+            <label for="edit-amount">Amount</label>
+            <input type="number" id="edit-amount" step="any" min="0" required />
+          </div>
+          <div class="field">
+            <label for="edit-currency">Currency</label>
+            <select id="edit-currency"></select>
+          </div>
+        </div>
+        <div id="edit-fx-row" class="fx-row hidden">
+          <span class="fx-badge">💱</span>
+          <label for="edit-fx-rate">1 <span id="edit-fx-from">EUR</span> =</label>
+          <input type="number" id="edit-fx-rate" step="any" min="0.000001" class="input-compact" />
+          <span id="edit-fx-to">USD</span>
+          <span class="fx-converted" id="edit-fx-converted"></span>
+        </div>
+        <div class="form-grid-2">
+          <div class="field">
+            <label for="edit-category">Category</label>
+            <select id="edit-category"></select>
+          </div>
+          <div class="field">
+            <label for="edit-date">Date</label>
+            <input type="date" id="edit-date" required />
+          </div>
+        </div>
+        <div class="field">
+          <label for="edit-note">Note / Merchant</label>
+          <input type="text" id="edit-note" required />
+        </div>
+        <div class="form-grid-2">
+          <div class="field">
+            <label for="edit-payment">Payment Method</label>
+            <select id="edit-payment">
+              <option value="Card">Card</option>
+              <option value="Cash">Cash</option>
+              <option value="Digital Wallet">Digital Wallet</option>
+              <option value="Bank Transfer">Bank Transfer</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="edit-tags">Tags</label>
+            <input type="text" id="edit-tags" placeholder="#work, #reimbursable" />
+          </div>
+        </div>
+        <div class="field">
+          <label for="edit-details">Extended Notes</label>
+          <textarea id="edit-details" rows="3"></textarea>
+        </div>
+        <div class="field">
+          <label>Receipts</label>
+          <div class="receipt-attach-actions">
+            <label class="btn btn-soft btn-sm" for="edit-receipt-input">📎 Add Receipt Photo</label>
+            <input type="file" id="edit-receipt-input" accept="image/*" multiple class="sr-only" />
+          </div>
+          <div id="edit-receipt-previews" class="receipt-thumbs mt-sm"></div>
+        </div>
+        <div class="modal-footer-between">
+          <div class="btn-group">
+            <button type="button" class="btn btn-danger-soft" id="btn-edit-delete">Delete</button>
+            <button type="button" class="btn btn-soft" id="btn-edit-duplicate">Duplicate</button>
+          </div>
+          <div class="btn-group">
+            <button type="button" class="btn btn-ghost" data-close="modal-expense">Cancel</button>
+            <button type="submit" class="btn btn-primary">Save Changes</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Budget Modal -->
+  <div id="modal-budget" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-budget-title">
+    <div class="modal-dialog modal-sm">
+      <div class="modal-header">
+        <h2 id="modal-budget-title">Set Monthly Budget</h2>
+        <button type="button" class="btn-icon modal-close" data-close="modal-budget" aria-label="Close">✕</button>
+      </div>
+      <form id="budget-form" class="modal-body">
+        <input type="hidden" id="budget-edit-id" />
+        <div class="field">
+          <label for="budget-category">Scope</label>
+          <select id="budget-category"></select>
+        </div>
+        <div class="field">
+          <label for="budget-limit">Monthly Limit (<span id="budget-currency-label">USD</span>)</label>
+          <input type="number" id="budget-limit" step="any" min="1" required placeholder="e.g. 500" />
+        </div>
+        <div class="modal-footer-between">
+          <button type="button" class="btn btn-danger-soft hidden" id="btn-budget-delete">Remove</button>
+          <div class="btn-group">
+            <button type="button" class="btn btn-ghost" data-close="modal-budget">Cancel</button>
+            <button type="submit" class="btn btn-primary">Save Budget</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Recurring Expense Modal -->
+  <div id="modal-recurring" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-recurring-title">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h2 id="modal-recurring-title">Add Recurring Expense</h2>
+        <button type="button" class="btn-icon modal-close" data-close="modal-recurring" aria-label="Close">✕</button>
+      </div>
+      <form id="recurring-form" class="modal-body">
+        <input type="hidden" id="rec-id" />
+        <div class="field">
+          <label for="rec-note">Expense Name / Note</label>
+          <input type="text" id="rec-note" required placeholder="e.g. Internet Bill, Gym, Spotify" />
+        </div>
+        <div class="form-grid-2">
+          <div class="field">
+            <label for="rec-amount">Amount</label>
+            <input type="number" id="rec-amount" step="any" min="0.01" required />
+          </div>
+          <div class="field">
+            <label for="rec-currency">Currency</label>
+            <select id="rec-currency"></select>
+          </div>
+        </div>
+        <div class="form-grid-2">
+          <div class="field">
+            <label for="rec-category">Category</label>
+            <select id="rec-category"></select>
+          </div>
+          <div class="field">
+            <label for="rec-frequency">Frequency</label>
+            <select id="rec-frequency">
+              <option value="monthly">Monthly</option>
+              <option value="weekly">Weekly</option>
+              <option value="biweekly">Bi-Weekly (Every 2 weeks)</option>
+              <option value="yearly">Yearly</option>
+              <option value="daily">Daily</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-grid-2">
+          <div class="field">
+            <label for="rec-next-date">Next Due Date</label>
+            <input type="date" id="rec-next-date" required />
+          </div>
+          <div class="field">
+            <label for="rec-payment">Payment Method</label>
+            <select id="rec-payment">
+              <option value="Card">Card</option>
+              <option value="Bank Transfer">Bank Transfer</option>
+              <option value="Digital Wallet">Digital Wallet</option>
+              <option value="Cash">Cash</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <label for="rec-tags">Tags (optional)</label>
+          <input type="text" id="rec-tags" placeholder="#subscription, #fixed" />
+        </div>
+        <label class="toggle-row">
+          <input type="checkbox" id="rec-autolog" checked />
+          <span>Automatically log expense when due date arrives</span>
+        </label>
+        <div class="modal-footer-between">
+          <button type="button" class="btn btn-danger-soft hidden" id="btn-rec-delete">Delete</button>
+          <div class="btn-group">
+            <button type="button" class="btn btn-ghost" data-close="modal-recurring">Cancel</button>
+            <button type="submit" class="btn btn-primary">Save Rule</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Add Category Modal -->
+  <div id="modal-category" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-category-title">
+    <div class="modal-dialog modal-sm">
+      <div class="modal-header">
+        <h2 id="modal-category-title">Add Category</h2>
+        <button type="button" class="btn-icon modal-close" data-close="modal-category" aria-label="Close">✕</button>
+      </div>
+      <form id="category-form" class="modal-body">
+        <div class="field">
+          <label for="cat-name">Category Name</label>
+          <input type="text" id="cat-name" required placeholder="e.g. Pets, Gifts, Education" />
+        </div>
+        <div class="form-grid-2">
+          <div class="field">
+            <label for="cat-icon">Emoji Icon</label>
+            <input type="text" id="cat-icon" value="🏷️" maxlength="4" required />
+          </div>
+          <div class="field">
+            <label for="cat-color">Color</label>
+            <input type="color" id="cat-color" value="#0F766E" />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" data-close="modal-category">Cancel</button>
+          <button type="submit" class="btn btn-primary">Add Category</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Google Drive Folder Picker Modal -->
+  <div id="modal-gdrive-picker" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-gdrive-picker-title">
+    <div class="modal-dialog modal-picker">
+      <div class="modal-header">
+        <h2 id="modal-gdrive-picker-title">Choose Google Drive Folder</h2>
+        <button type="button" class="btn-icon modal-close" data-close="modal-gdrive-picker" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body picker-body">
+        <div class="picker-toolbar">
+          <div class="search-box" style="flex:1;">
+            <span class="search-icon" aria-hidden="true">🔍</span>
+            <input type="search" id="gdrive-picker-search" placeholder="Search folders in Google Drive..." aria-label="Search Google Drive folders" />
+          </div>
+          <button type="button" class="btn btn-soft btn-sm" id="btn-gdrive-new-folder-toggle">+ New</button>
+        </div>
+
+        <div id="gdrive-new-folder-row" class="picker-new-row hidden">
+          <input type="text" id="gdrive-new-folder-name" placeholder="New folder name (e.g. ExpenseNotes)" />
+          <button type="button" class="btn btn-primary btn-sm" id="btn-gdrive-new-folder-create">Create</button>
+        </div>
+
+        <div id="gdrive-picker-breadcrumbs" class="picker-breadcrumbs" aria-label="Current folder path"></div>
+
+        <div id="gdrive-picker-list" class="picker-list" role="listbox" aria-label="Google Drive folders"></div>
+
+        <details class="picker-link-fallback">
+          <summary>Or paste a Google Drive folder link / ID</summary>
+          <div class="picker-new-row mt-sm">
+            <input type="text" id="gdrive-paste-link" placeholder="https://drive.google.com/drive/folders/..." />
+            <button type="button" class="btn btn-soft btn-sm" id="btn-gdrive-use-link">Use Link</button>
+          </div>
+        </details>
+
+        <div class="modal-footer-between picker-footer">
+          <div class="picker-selected-preview">
+            <span class="muted-sm">Save here:</span>
+            <strong id="gdrive-picker-current-label">My Drive</strong>
+          </div>
+          <div class="btn-group">
+            <button type="button" class="btn btn-ghost" data-close="modal-gdrive-picker">Cancel</button>
+            <button type="button" class="btn btn-primary" id="btn-gdrive-picker-select">✓ Use This Folder</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Receipt Lightbox Modal -->
+  <div id="modal-receipt" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Receipt Preview">
+    <div class="modal-dialog modal-lightbox">
+      <div class="modal-header">
+        <h2 id="lightbox-title">Receipt Photo</h2>
+        <div class="btn-group">
+          <button type="button" class="btn btn-soft btn-sm" id="lightbox-zoom">Zoom</button>
+          <a class="btn btn-soft btn-sm" id="lightbox-download" download="receipt.jpg">Download</a>
+          <button type="button" class="btn-icon modal-close" data-close="modal-receipt" aria-label="Close">✕</button>
+        </div>
+      </div>
+      <div class="lightbox-stage">
+        <img id="lightbox-img" src="" alt="Receipt attachment" />
+      </div>
+      <div class="lightbox-nav hidden" id="lightbox-nav">
+        <button type="button" class="btn btn-soft btn-sm" id="lightbox-prev">‹ Prev</button>
+        <span id="lightbox-counter">1 / 1</span>
+        <button type="button" class="btn btn-soft btn-sm" id="lightbox-next">Next ›</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <!-- App Scripts (ordered classic scripts so app also works if opened directly via file://) -->
+  <script defer src="./js/constants.js"></script>
+  <script defer src="./js/db.js"></script>
+  <script defer src="./js/currency.js"></script>
+  <script defer src="./js/parser.js"></script>
+  <script defer src="./js/receipts.js"></script>
+  <script defer src="./js/charts.js"></script>
+  <script defer src="./js/exporter.js"></script>
+  <script defer src="./js/drive-sync.js"></script>
+  <script defer src="./js/app.js"></script>
+</body>
+</html>

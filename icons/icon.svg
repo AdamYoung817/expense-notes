@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0F766E"/>
+      <stop offset="100%" stop-color="#0D4F4A"/>
+    </linearGradient>
+    <linearGradient id="card" x1="120" y1="90" x2="392" y2="420" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#F0FDFB"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#bg)"/>
+  <!-- Notebook / Receipt Sheet -->
+  <path d="M132 108C132 94.745 142.745 84 156 84H356C369.255 84 380 94.745 380 108V412L350 392L320 412L288 392L256 412L224 392L192 412L162 392L132 412V108Z" fill="url(#card)"/>
+  <!-- Header accent line -->
+  <rect x="172" y="132" width="96" height="18" rx="9" fill="#0F766E"/>
+  <circle cx="326" cy="141" r="14" fill="#F59E0B"/>
+  <!-- Expense note lines -->
+  <rect x="172" y="188" width="112" height="14" rx="7" fill="#CBD5E1"/>
+  <rect x="304" y="188" width="36" height="14" rx="7" fill="#0F766E" fill-opacity="0.75"/>
+  <rect x="172" y="230" width="92" height="14" rx="7" fill="#CBD5E1"/>
+  <rect x="292" y="230" width="48" height="14" rx="7" fill="#0F766E" fill-opacity="0.75"/>
+  <rect x="172" y="272" width="104" height="14" rx="7" fill="#CBD5E1"/>
+  <rect x="300" y="272" width="40" height="14" rx="7" fill="#0F766E" fill-opacity="0.75"/>
+  <!-- Divider -->
+  <line x1="172" y1="316" x2="340" y2="316" stroke="#E2E8F0" stroke-width="4" stroke-dasharray="8 8" stroke-linecap="round"/>
+  <!-- Total pill -->
+  <rect x="172" y="336" width="168" height="28" rx="14" fill="#CCFBF1"/>
+  <rect x="190" y="344" width="54" height="12" rx="6" fill="#0F766E"/>
+  <rect x="276" y="344" width="46" height="12" rx="6" fill="#0F766E"/>
+</svg>
