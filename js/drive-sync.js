@@ -13,6 +13,7 @@
     gdriveToken: null,
     gdriveTokenExpiry: 0,
     gdriveEmail: '',
+    gdriveWasConnected: false,
     gisLoaded: false,
     isSyncing: false,
     lastSyncAt: null,
@@ -57,12 +58,27 @@
       fsaFolderName: state.fsaHandle ? state.fsaHandle.name : '',
       fsaPermission: state.fsaPermission,
       gdriveSignedIn: isGDriveSignedIn(),
+      gdriveWasConnected: state.gdriveWasConnected,
+      gdriveNeedsReconnect: Boolean(state.gdriveWasConnected && !isGDriveSignedIn()),
       gdriveEmail: state.gdriveEmail
     };
   }
 
   function isGDriveSignedIn() {
     return Boolean(state.gdriveToken && Date.now() < state.gdriveTokenExpiry - 30000);
+  }
+
+  async function saveGDriveSession() {
+    await App.DB.setMeta('gdriveSession', {
+      accessToken: state.gdriveToken,
+      expiry: state.gdriveTokenExpiry,
+      email: state.gdriveEmail,
+      connected: Boolean(state.gdriveWasConnected)
+    });
+  }
+
+  async function clearGDriveSession() {
+    await App.DB.deleteOne('meta', 'gdriveSession');
   }
 
   // ---------- Helpers for Blob <-> DataURL ----------
@@ -121,6 +137,19 @@
       }
     }
 
+    // 3. Restore persisted Google Drive OAuth session across page refreshes
+    try {
+      const savedSession = await App.DB.getMeta('gdriveSession', null);
+      if (savedSession && savedSession.connected) {
+        state.gdriveWasConnected = true;
+        state.gdriveEmail = savedSession.email || '';
+        if (savedSession.accessToken && Number(savedSession.expiry || 0) > Date.now() + 60000) {
+          state.gdriveToken = savedSession.accessToken;
+          state.gdriveTokenExpiry = Number(savedSession.expiry);
+        }
+      }
+    } catch (_) {}
+
     // Auto-sync on coming back online
     window.addEventListener('online', () => {
       emitStatus();
@@ -132,8 +161,12 @@
 
     emitStatus();
 
-    // Perform initial pull/merge if local server or granted FSA folder is ready
-    if (state.localServerAvailable || (state.fsaHandle && state.fsaPermission === 'granted')) {
+    // Perform initial pull/merge if local server, granted FSA folder, or restored Drive session is ready
+    if (
+      state.localServerAvailable ||
+      (state.fsaHandle && state.fsaPermission === 'granted') ||
+      (isGDriveSignedIn() && navigator.onLine)
+    ) {
       return syncNow({ silent: true });
     }
     return { merged: false };
@@ -377,7 +410,7 @@
     });
   }
 
-  async function signInGDrive(clientId) {
+  async function signInGDrive(clientId, { forceConsent = false } = {}) {
     if (!navigator.onLine) {
       throw new Error('You are currently offline. Connect to the internet to sign in with Google.');
     }
@@ -391,36 +424,60 @@
 
     await loadGoogleIdentityScript();
 
-    return new Promise((resolve, reject) => {
-      const tokenClient = window.google.accounts.oauth2.initTokenClient({
-        client_id: trimmed,
-        scope: DRIVE_SCOPE,
-        callback: async (resp) => {
-          if (resp.error) {
-            reject(new Error(resp.error_description || resp.error));
-            return;
-          }
-          state.gdriveToken = resp.access_token;
-          state.gdriveTokenExpiry = Date.now() + (Number(resp.expires_in) || 3500) * 1000;
-          state.gdriveEmail = 'Connected to Google Drive';
-          try {
-            const about = await gdriveFetch('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress,displayName)');
-            if (about && about.user && about.user.emailAddress) {
-              state.gdriveEmail = about.user.emailAddress;
+    const requestToken = (promptMode) =>
+      new Promise((resolve, reject) => {
+        const config = {
+          client_id: trimmed,
+          scope: DRIVE_SCOPE,
+          callback: async (resp) => {
+            if (resp.error) {
+              const err = new Error(resp.error_description || resp.error);
+              err.oauthError = resp.error;
+              reject(err);
+              return;
             }
-          } catch (_) {}
-          emitStatus();
-          resolve();
-        },
-        error_callback: (err) => {
-          reject(new Error((err && err.message) || 'Google Sign-In popup was closed or blocked.'));
+            state.gdriveToken = resp.access_token;
+            state.gdriveTokenExpiry = Date.now() + (Number(resp.expires_in) || 3500) * 1000;
+            state.gdriveWasConnected = true;
+            if (!state.gdriveEmail) state.gdriveEmail = 'Connected to Google Drive';
+            try {
+              const about = await gdriveFetch('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress,displayName)');
+              if (about && about.user && about.user.emailAddress) {
+                state.gdriveEmail = about.user.emailAddress;
+              }
+            } catch (_) {}
+            await saveGDriveSession();
+            emitStatus();
+            resolve();
+          },
+          error_callback: (err) => {
+            reject(new Error((err && err.message) || 'Google Sign-In popup was closed or blocked.'));
+          }
+        };
+        if (state.gdriveEmail && state.gdriveEmail.includes('@')) {
+          config.hint = state.gdriveEmail;
         }
+        const tokenClient = window.google.accounts.oauth2.initTokenClient(config);
+        tokenClient.requestAccessToken({ prompt: promptMode });
       });
-      tokenClient.requestAccessToken({ prompt: state.gdriveToken ? '' : 'consent' });
-    });
+
+    // If user already signed in before, use prompt:'' (quick refresh without repeating consent screen)
+    const initialPrompt = forceConsent || !state.gdriveWasConnected ? 'consent' : '';
+    try {
+      return await requestToken(initialPrompt);
+    } catch (err) {
+      if (
+        initialPrompt === '' &&
+        ['consent_required', 'interaction_required', 'login_required'].includes(err.oauthError)
+      ) {
+        state.gdriveWasConnected = false;
+        return await requestToken('consent');
+      }
+      throw err;
+    }
   }
 
-  function signOutGDrive() {
+  async function signOutGDrive() {
     if (state.gdriveToken && window.google && window.google.accounts && window.google.accounts.oauth2) {
       try {
         window.google.accounts.oauth2.revoke(state.gdriveToken);
@@ -429,20 +486,23 @@
     state.gdriveToken = null;
     state.gdriveTokenExpiry = 0;
     state.gdriveEmail = '';
+    state.gdriveWasConnected = false;
+    await clearGDriveSession();
     emitStatus();
   }
 
   async function gdriveFetch(url, options = {}) {
     if (!isGDriveSignedIn()) {
-      throw new Error('Google Drive session expired. Please sign in again.');
+      throw new Error('Google Drive session expired — tap "Reconnect Drive" (1 tap) to resume syncing.');
     }
     const headers = Object.assign({ Authorization: `Bearer ${state.gdriveToken}` }, options.headers || {});
     const resp = await fetch(url, Object.assign({}, options, { headers }));
     if (resp.status === 401) {
       state.gdriveToken = null;
       state.gdriveTokenExpiry = 0;
+      await saveGDriveSession();
       emitStatus();
-      throw new Error('Google Drive token expired. Please click "Sign in with Google" again.');
+      throw new Error('Google Drive session expired — tap "Reconnect Drive" (1 tap) to resume syncing.');
     }
     if (!resp.ok) {
       const errText = await resp.text().catch(() => '');

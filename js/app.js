@@ -1157,6 +1157,13 @@
       mobileLabel = 'Folder ✓';
       modeTitle = `Direct Google Drive Folder Linked (${st.fsaFolderName})`;
       modeDesc = 'Auto-saving expense-notes.json & receipts directly to your linked desktop folder.';
+    } else if (st.gdriveNeedsReconnect) {
+      dotClass = 'syncing';
+      shortLabel = 'Reconnect Drive';
+      mobileLabel = 'Reconnect';
+      modeTitle = 'Google Drive Session Paused (1-Tap Reconnect)';
+      const folderDisplay = state.settings.gdriveFolderPath || `My Drive / ${state.settings.gdriveFolderName || 'ExpenseNotes'}`;
+      modeDesc = `Your 1-hour browser session expired. Tap Sync or Reconnect to resume syncing with ${folderDisplay} (all local changes are safe).`;
     }
 
     ['sync-dot-desktop', 'sync-dot-mobile', 'sync-dot-main'].forEach((id) => {
@@ -1207,10 +1214,15 @@
 
     // Google Drive Cloud Auth controls
     if ($('gdrive-auth-status')) {
-      $('gdrive-auth-status').textContent = st.gdriveSignedIn ? `✅ ${st.gdriveEmail || 'Signed in'}` : 'Not signed in';
+      $('gdrive-auth-status').textContent = st.gdriveSignedIn
+        ? `✅ ${st.gdriveEmail || 'Signed in'}`
+        : st.gdriveNeedsReconnect
+        ? `⏸️ Session paused (${st.gdriveEmail || 'tap Reconnect'})`
+        : 'Not signed in';
+      $('btn-gdrive-signin').textContent = st.gdriveNeedsReconnect ? 'Reconnect Google Drive' : 'Sign in with Google';
       $('btn-gdrive-signin').classList.toggle('hidden', st.gdriveSignedIn);
       $('btn-gdrive-sync').classList.toggle('hidden', !st.gdriveSignedIn);
-      $('btn-gdrive-signout').classList.toggle('hidden', !st.gdriveSignedIn);
+      $('btn-gdrive-signout').classList.toggle('hidden', !st.gdriveSignedIn && !st.gdriveWasConnected);
     }
     if ($('gdrive-folder-path')) {
       $('gdrive-folder-path').textContent = state.settings.gdriveFolderPath
@@ -2140,6 +2152,22 @@
     // Sync Pills & Manual Sync Trigger
     const handleSyncClick = async () => {
       const st = App.DriveSync.getStatus();
+      // 1-tap quick reconnect if the 1-hour browser OAuth token expired
+      if (st.gdriveNeedsReconnect && state.settings.gdriveClientId) {
+        try {
+          await App.DriveSync.signInGDrive(state.settings.gdriveClientId);
+          const res = await App.DriveSync.syncNow();
+          if (res && res.merged) {
+            await reloadFromDB();
+            await processDueRecurring();
+            renderAll();
+          }
+          showToast('Reconnected & synced with Google Drive ✓');
+        } catch (err) {
+          showToast(err.message);
+        }
+        return;
+      }
       if (st.mode === 'local-browser') {
         switchView('sync');
         return;
@@ -2431,8 +2459,8 @@
     });
 
     $('btn-gdrive-sync').addEventListener('click', handleSyncClick);
-    $('btn-gdrive-signout').addEventListener('click', () => {
-      App.DriveSync.signOutGDrive();
+    $('btn-gdrive-signout').addEventListener('click', async () => {
+      await App.DriveSync.signOutGDrive();
       showToast('Signed out of Google Drive');
     });
 
