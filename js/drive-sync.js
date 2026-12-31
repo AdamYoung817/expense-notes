@@ -4,6 +4,7 @@
   const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive';
   const DATA_FILENAME = 'expense-notes.json';
   const RECEIPTS_SUBFOLDER = 'receipts';
+  const LS_SESSION_KEY = 'expense_notes_gdrive_session_v1';
 
   const state = {
     localServerAvailable: false,
@@ -60,6 +61,7 @@
       gdriveSignedIn: isGDriveSignedIn(),
       gdriveWasConnected: state.gdriveWasConnected,
       gdriveNeedsReconnect: Boolean(state.gdriveWasConnected && !isGDriveSignedIn()),
+      gdriveTokenExpiry: state.gdriveTokenExpiry,
       gdriveEmail: state.gdriveEmail
     };
   }
@@ -68,18 +70,57 @@
     return Boolean(state.gdriveToken && Date.now() < state.gdriveTokenExpiry - 30000);
   }
 
-  async function saveGDriveSession() {
-    await App.DB.setMeta('gdriveSession', {
+  function readLocalStorageSession() {
+    try {
+      const raw = localStorage.getItem(LS_SESSION_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function saveGDriveSessionSync() {
+    const payload = {
       accessToken: state.gdriveToken,
       expiry: state.gdriveTokenExpiry,
       email: state.gdriveEmail,
       connected: Boolean(state.gdriveWasConnected)
-    });
+    };
+    try {
+      localStorage.setItem(LS_SESSION_KEY, JSON.stringify(payload));
+    } catch (_) {}
+    return payload;
+  }
+
+  async function saveGDriveSession() {
+    const payload = saveGDriveSessionSync();
+    try {
+      await App.DB.setMeta('gdriveSession', payload);
+    } catch (_) {}
   }
 
   async function clearGDriveSession() {
-    await App.DB.deleteOne('meta', 'gdriveSession');
+    try {
+      localStorage.removeItem(LS_SESSION_KEY);
+    } catch (_) {}
+    try {
+      await App.DB.deleteOne('meta', 'gdriveSession');
+    } catch (_) {}
   }
+
+  function applyRestoredSession(savedSession) {
+    if (!savedSession || !savedSession.connected) return;
+    state.gdriveWasConnected = true;
+    if (savedSession.email) state.gdriveEmail = savedSession.email;
+    const exp = Number(savedSession.expiry || 0);
+    if (savedSession.accessToken && exp > Date.now() + 30000 && exp > state.gdriveTokenExpiry) {
+      state.gdriveToken = savedSession.accessToken;
+      state.gdriveTokenExpiry = exp;
+    }
+  }
+
+  // Restore synchronously on script load so the UI never flickers "Not signed in" on refresh
+  applyRestoredSession(readLocalStorageSession());
 
   // ---------- Helpers for Blob <-> DataURL ----------
   function dataUrlToBlob(dataUrl) {
@@ -104,11 +145,22 @@
 
   // ---------- Initialization ----------
   async function init() {
+    // 0. Restore persisted Google Drive session FIRST (localStorage + IndexedDB)
+    applyRestoredSession(readLocalStorageSession());
+    try {
+      const idbSession = await App.DB.getMeta('gdriveSession', null);
+      applyRestoredSession(idbSession);
+    } catch (_) {}
+
     const savedLastSync = await App.DB.getMeta('lastSyncAt', null);
     if (savedLastSync) state.lastSyncAt = savedLastSync;
+    emitStatus();
 
-    // 1. Probe local companion server (Start Expense Notes.bat)
-    if (window.location.protocol === 'http:' || window.location.protocol === 'https:') {
+    // 1. Probe local companion server (only on localhost to avoid wasted 404 latency on GitHub Pages/Netlify)
+    const isLocalHost =
+      window.location.hostname === 'localhost' ||
+      window.location.hostname === '127.0.0.1';
+    if (isLocalHost && (window.location.protocol === 'http:' || window.location.protocol === 'https:')) {
       try {
         const res = await fetch('./api/health', { cache: 'no-store' });
         if (res.ok) {
@@ -136,19 +188,6 @@
         state.fsaPermission = 'none';
       }
     }
-
-    // 3. Restore persisted Google Drive OAuth session across page refreshes
-    try {
-      const savedSession = await App.DB.getMeta('gdriveSession', null);
-      if (savedSession && savedSession.connected) {
-        state.gdriveWasConnected = true;
-        state.gdriveEmail = savedSession.email || '';
-        if (savedSession.accessToken && Number(savedSession.expiry || 0) > Date.now() + 60000) {
-          state.gdriveToken = savedSession.accessToken;
-          state.gdriveTokenExpiry = Number(savedSession.expiry);
-        }
-      }
-    } catch (_) {}
 
     // Auto-sync on coming back online
     window.addEventListener('online', () => {
@@ -440,6 +479,9 @@
             state.gdriveTokenExpiry = Date.now() + (Number(resp.expires_in) || 3500) * 1000;
             state.gdriveWasConnected = true;
             if (!state.gdriveEmail) state.gdriveEmail = 'Connected to Google Drive';
+            // Persist immediately BEFORE fetching user profile so even an instant refresh keeps the session
+            saveGDriveSessionSync();
+            emitStatus();
             try {
               const about = await gdriveFetch('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress,displayName)');
               if (about && about.user && about.user.emailAddress) {

@@ -1214,8 +1214,9 @@
 
     // Google Drive Cloud Auth controls
     if ($('gdrive-auth-status')) {
+      const minsLeft = st.gdriveTokenExpiry ? Math.max(1, Math.round((st.gdriveTokenExpiry - Date.now()) / 60000)) : 0;
       $('gdrive-auth-status').textContent = st.gdriveSignedIn
-        ? `✅ ${st.gdriveEmail || 'Signed in'}`
+        ? `✅ ${st.gdriveEmail || 'Signed in'}${minsLeft ? ` (~${minsLeft}m left)` : ''}`
         : st.gdriveNeedsReconnect
         ? `⏸️ Session paused (${st.gdriveEmail || 'tap Reconnect'})`
         : 'Not signed in';
@@ -2607,9 +2608,14 @@
   // ---------- Register Service Worker ----------
   function registerServiceWorker() {
     if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
-      navigator.serviceWorker.register('./sw.js').catch((err) => {
-        console.warn('Service Worker registration skipped:', err);
-      });
+      navigator.serviceWorker
+        .register('./sw.js', { updateViaCache: 'none' })
+        .then((reg) => {
+          reg.update().catch(() => {});
+        })
+        .catch((err) => {
+          console.warn('Service Worker registration skipped:', err);
+        });
     }
   }
 

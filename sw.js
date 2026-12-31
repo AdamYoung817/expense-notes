@@ -1,4 +1,4 @@
-const CACHE_NAME = 'expense-notes-v1.0.3';
+const CACHE_NAME = 'expense-notes-v1.0.4';
 const APP_SHELL = [
   './',
   './index.html',
@@ -6,16 +6,16 @@ const APP_SHELL = [
   './icons/icon.svg',
   './icons/icon-192.png',
   './icons/icon-512.png',
-  './css/styles.css',
-  './js/constants.js',
-  './js/db.js',
-  './js/currency.js',
-  './js/parser.js',
-  './js/receipts.js',
-  './js/charts.js',
-  './js/exporter.js',
-  './js/drive-sync.js',
-  './js/app.js'
+  './css/styles.css?v=1.0.4',
+  './js/constants.js?v=1.0.4',
+  './js/db.js?v=1.0.4',
+  './js/currency.js?v=1.0.4',
+  './js/parser.js?v=1.0.4',
+  './js/receipts.js?v=1.0.4',
+  './js/charts.js?v=1.0.4',
+  './js/exporter.js?v=1.0.4',
+  './js/drive-sync.js?v=1.0.4',
+  './js/app.js?v=1.0.4'
 ];
 
 self.addEventListener('install', (event) => {
@@ -23,7 +23,9 @@ self.addEventListener('install', (event) => {
     caches.open(CACHE_NAME).then(async (cache) => {
       await Promise.allSettled(
         APP_SHELL.map((url) =>
-          cache.add(url).catch(() => null)
+          fetch(new Request(url, { cache: 'reload' }))
+            .then((resp) => (resp && resp.ok ? cache.put(url, resp) : null))
+            .catch(() => null)
         )
       );
       self.skipWaiting();
@@ -59,22 +61,25 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Same-origin app assets: Stale-While-Revalidate for fast offline + fresh updates
+  // Same-origin app assets: Network-First so refreshes always get fresh updates when online,
+  // with instant Cache fallback when offline.
   if (url.origin === self.location.origin) {
     event.respondWith(
-      caches.match(request).then((cached) => {
-        const networkFetch = fetch(request)
-          .then((response) => {
-            if (response && response.status === 200 && response.type === 'basic') {
-              const copy = response.clone();
-              caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
-            }
-            return response;
+      fetch(request)
+        .then((response) => {
+          if (response && response.status === 200 && response.type === 'basic') {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+          }
+          return response;
+        })
+        .catch(() =>
+          caches.match(request).then((cached) => {
+            if (cached) return cached;
+            if (request.mode === 'navigate') return caches.match('./index.html');
+            return undefined;
           })
-          .catch(() => cached || caches.match('./index.html'));
-
-        return cached || networkFetch;
-      })
+        )
     );
   }
 });
